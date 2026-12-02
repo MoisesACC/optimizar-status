@@ -9,6 +9,9 @@
     "lint": "eslint"
   },
   "dependencies": {
+    "@jsquash/jpeg": "^1.6.0",
+    "lucide-react": "^1.86.0",
+    "mediabunny": "^1.66.5",
     "next": "16.5.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
