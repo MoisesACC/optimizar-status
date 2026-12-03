@@ -1,4 +1,4 @@
-# StatusPure — Optimizador HD para Estados de WhatsApp
+# Ligero — Optimizador HD para Estados de WhatsApp
 
 Aplicación web progresiva (PWA) para pre-comprimir videos e imágenes antes de subirlos a Estados de WhatsApp, evitando la recompresión agresiva y sin marcas de agua.
 

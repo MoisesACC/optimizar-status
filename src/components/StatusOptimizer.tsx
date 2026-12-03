@@ -37,17 +37,18 @@ import {
   optimizeImageForStatus,
   type OptimizedImageResult,
 } from "@/lib/image-optimizer";
+import { optimizeVideoWithX264 } from "@/lib/ffmpeg-video-optimizer";
 import {
   IMAGE_PRESETS,
   SPLIT_OPTIONS,
   VIDEO_PRESETS,
   formatBytes,
   formatDuration,
-  type EncoderPreference,
   type FpsMode,
   type ImagePresetId,
   type MediaKind,
   type SplitDurationOption,
+  type VideoEngine,
   type VideoPresetId,
 } from "@/lib/status-presets";
 import {
@@ -99,8 +100,7 @@ export function StatusOptimizer() {
   const [videoPreset, setVideoPreset] = useState<VideoPresetId>("sharp-720");
   const [imagePreset, setImagePreset] = useState<ImagePresetId>("sharp");
   const [splitDuration, setSplitDuration] = useState<SplitDurationOption>(30);
-  const [encoderPref, setEncoderPref] =
-    useState<EncoderPreference>("no-preference");
+  const [videoEngine, setVideoEngine] = useState<VideoEngine>("x264-studio");
   const [fpsMode, setFpsMode] = useState<FpsMode>("30");
   const [muteAudio, setMuteAudio] = useState(false);
   const [fit916, setFit916] = useState(false);
@@ -252,11 +252,29 @@ export function StatusOptimizer() {
         });
         outputUrlsRef.current = [result.url];
         setImageResult(result);
+      } else if (videoEngine === "x264-studio") {
+        const result = await optimizeVideoWithX264(selectedFile, {
+          presetId: videoPreset,
+          splitDuration,
+          fpsMode,
+          muteAudio,
+          signal: controller.signal,
+          onLog: appendLog,
+          onProgress: (pct, stage) => {
+            setProgress(pct);
+            setStageText(stage);
+          },
+        });
+        outputUrlsRef.current = result.segments.map((s) => s.url);
+        setVideoResult(result);
       } else {
         const result = await optimizeVideoForStatus(selectedFile, {
           presetId: videoPreset,
           splitDuration,
-          encoderPreference: encoderPref,
+          encoderPreference:
+            videoEngine === "webcodecs-sw"
+              ? "prefer-software"
+              : "no-preference",
           fpsMode,
           muteAudio,
           signal: controller.signal,
@@ -290,7 +308,7 @@ export function StatusOptimizer() {
     fit916,
     videoPreset,
     splitDuration,
-    encoderPref,
+    videoEngine,
     fpsMode,
     muteAudio,
     appendLog,
@@ -925,32 +943,49 @@ export function StatusOptimizer() {
                   <label className="mb-2 block text-xs font-medium text-zinc-300">
                     Motor de compresión H.264
                   </label>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                     <button
                       type="button"
                       disabled={processing}
-                      onClick={() => setEncoderPref("no-preference")}
-                      className={`min-h-[40px] rounded-xl border px-3 py-2 text-xs font-medium transition ${
-                        encoderPref === "no-preference"
+                      onClick={() => setVideoEngine("x264-studio")}
+                      className={`min-h-[42px] rounded-xl border px-3 py-2 text-xs font-medium transition ${
+                        videoEngine === "x264-studio"
                           ? "border-emerald-500 bg-emerald-500/15 text-emerald-300"
                           : "border-zinc-800 bg-zinc-950/60 text-zinc-400 hover:border-zinc-700"
                       }`}
                     >
-                      Hardware (Calidad)
+                      Estudio x264 (Máx. nitidez)
                     </button>
                     <button
                       type="button"
                       disabled={processing}
-                      onClick={() => setEncoderPref("prefer-software")}
-                      className={`min-h-[40px] rounded-xl border px-3 py-2 text-xs font-medium transition ${
-                        encoderPref === "prefer-software"
+                      onClick={() => setVideoEngine("webcodecs-hw")}
+                      className={`min-h-[42px] rounded-xl border px-3 py-2 text-xs font-medium transition ${
+                        videoEngine === "webcodecs-hw"
                           ? "border-emerald-500 bg-emerald-500/15 text-emerald-300"
                           : "border-zinc-800 bg-zinc-950/60 text-zinc-400 hover:border-zinc-700"
                       }`}
                     >
-                      Software CPU (Si GPU pixela)
+                      Hardware rápido
+                    </button>
+                    <button
+                      type="button"
+                      disabled={processing}
+                      onClick={() => setVideoEngine("webcodecs-sw")}
+                      className={`min-h-[42px] rounded-xl border px-3 py-2 text-xs font-medium transition ${
+                        videoEngine === "webcodecs-sw"
+                          ? "border-emerald-500 bg-emerald-500/15 text-emerald-300"
+                          : "border-zinc-800 bg-zinc-950/60 text-zinc-400 hover:border-zinc-700"
+                      }`}
+                    >
+                      WebCodecs CPU
                     </button>
                   </div>
+                  <p className="mt-1.5 text-[11px] text-zinc-500">
+                    {videoEngine === "x264-studio"
+                      ? "Usa libx264 + Lanczos (tipo PureStatus). Tarda más, pero da la mayor nitidez posible. Para videos >150 MB en móvil usa Hardware rápido."
+                      : "Usa WebCodecs del navegador: muy rápido e ideal para clips pesados en celular."}
+                  </p>
                 </div>
 
                 <label className="flex min-h-[44px] cursor-pointer items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-zinc-950/50 px-3.5 py-2.5 text-xs">
