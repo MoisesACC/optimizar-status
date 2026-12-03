@@ -4,6 +4,7 @@ export type VideoPresetId = "hd-1080" | "sharp-720" | "light-480";
 export type ImagePresetId = "sharp" | "balanced" | "compact";
 export type SplitDurationOption = 0 | 30 | 60 | 90;
 export type EncoderPreference = "no-preference" | "prefer-software";
+export type FpsMode = "30" | "native";
 
 export interface VideoPreset {
   id: VideoPresetId;

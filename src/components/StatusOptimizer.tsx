@@ -44,6 +44,7 @@ import {
   formatBytes,
   formatDuration,
   type EncoderPreference,
+  type FpsMode,
   type ImagePresetId,
   type MediaKind,
   type SplitDurationOption,
@@ -100,6 +101,7 @@ export function StatusOptimizer() {
   const [splitDuration, setSplitDuration] = useState<SplitDurationOption>(30);
   const [encoderPref, setEncoderPref] =
     useState<EncoderPreference>("no-preference");
+  const [fpsMode, setFpsMode] = useState<FpsMode>("30");
   const [muteAudio, setMuteAudio] = useState(false);
   const [fit916, setFit916] = useState(false);
 
@@ -255,6 +257,7 @@ export function StatusOptimizer() {
           presetId: videoPreset,
           splitDuration,
           encoderPreference: encoderPref,
+          fpsMode,
           muteAudio,
           signal: controller.signal,
           onLog: appendLog,
@@ -288,6 +291,7 @@ export function StatusOptimizer() {
     videoPreset,
     splitDuration,
     encoderPref,
+    fpsMode,
     muteAudio,
     appendLog,
   ]);
@@ -882,6 +886,38 @@ export function StatusOptimizer() {
                         {opt.label}
                       </button>
                     ))}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-2 block text-xs font-medium text-zinc-300">
+                    Fluidez (FPS)
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      disabled={processing}
+                      onClick={() => setFpsMode("30")}
+                      className={`min-h-[40px] rounded-xl border px-3 py-2 text-xs font-medium transition ${
+                        fpsMode === "30"
+                          ? "border-emerald-500 bg-emerald-500/15 text-emerald-300"
+                          : "border-zinc-800 bg-zinc-950/60 text-zinc-400 hover:border-zinc-700"
+                      }`}
+                    >
+                      30 fps (Más nitidez)
+                    </button>
+                    <button
+                      type="button"
+                      disabled={processing}
+                      onClick={() => setFpsMode("native")}
+                      className={`min-h-[40px] rounded-xl border px-3 py-2 text-xs font-medium transition ${
+                        fpsMode === "native"
+                          ? "border-emerald-500 bg-emerald-500/15 text-emerald-300"
+                          : "border-zinc-800 bg-zinc-950/60 text-zinc-400 hover:border-zinc-700"
+                      }`}
+                    >
+                      Original (60 fps)
+                    </button>
                   </div>
                 </div>
 

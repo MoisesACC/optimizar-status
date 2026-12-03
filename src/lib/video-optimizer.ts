@@ -16,6 +16,7 @@ import {
 import { HdrToneMapper } from "./hdr-tonemapper";
 import {
   type EncoderPreference,
+  type FpsMode,
   type SplitDurationOption,
   VIDEO_PRESETS,
   type VideoPresetId,
@@ -54,6 +55,7 @@ export interface OptimizeVideoOptions {
   presetId: VideoPresetId;
   splitDuration: SplitDurationOption;
   encoderPreference?: EncoderPreference;
+  fpsMode?: FpsMode;
   muteAudio?: boolean;
   onProgress?: (percent: number, stage: string) => void;
   onLog?: (message: string) => void;
@@ -92,6 +94,7 @@ export async function optimizeVideoForStatus(
 
   const preset = VIDEO_PRESETS[options.presetId];
   const hwPref: EncoderPreference = options.encoderPreference ?? "no-preference";
+  const fpsMode: FpsMode = options.fpsMode ?? "30";
   const safeBase = sanitizeBaseFilename(file.name);
   const log = (msg: string) => {
     console.info(`[StatusPure:video] ${msg}`);
@@ -177,22 +180,51 @@ export async function optimizeVideoForStatus(
   const targetWidth = makeEvenDimension(originalWidth * scale);
   const targetHeight = makeEvenDimension(originalHeight * scale);
 
-  const shouldCapFps = inputFps > preset.maxFps + 1;
+  const shouldCapFps = fpsMode === "30" && inputFps > preset.maxFps + 1;
   const outputFps = shouldCapFps
     ? preset.maxFps
     : Math.max(1, Math.round(inputFps));
   const needsDownscale =
     targetWidth < originalWidth || targetHeight < originalHeight;
 
-  const canAvc = await canEncodeVideo("avc", {
-    width: targetWidth,
-    height: targetHeight,
-    hardwareAcceleration: hwPref,
-    quality: new Quality({
-      bitrate: preset.videoBitrate,
-      bitrateMode: "variable",
-    }),
-  });
+  // Prefer High Profile (0x64) even on WebKit/iOS Safari (Mediabunny defaults to Baseline on WebKit)
+  // Level 4.2 (0x2a) handles 1080p60; Level 4.0 (0x28) handles 1080p30; Level 3.1 (0x1f) handles 720p30
+  const preferredHighCodec =
+    outputFps > 35
+      ? "avc1.64002a"
+      : Math.max(targetWidth, targetHeight) > 1280
+        ? "avc1.640028"
+        : "avc1.64001f";
+
+  let chosenFullCodecString: string | undefined;
+  if (hwPref !== "prefer-software") {
+    const highSupported = await canEncodeVideo("avc", {
+      width: targetWidth,
+      height: targetHeight,
+      frameRate: outputFps,
+      fullCodecString: preferredHighCodec,
+      hardwareAcceleration: hwPref,
+      quality: new Quality({
+        bitrate: preset.videoBitrate,
+        bitrateMode: "variable",
+      }),
+    });
+    if (highSupported) {
+      chosenFullCodecString = preferredHighCodec;
+    }
+  }
+
+  const canAvc =
+    Boolean(chosenFullCodecString) ||
+    (await canEncodeVideo("avc", {
+      width: targetWidth,
+      height: targetHeight,
+      hardwareAcceleration: hwPref,
+      quality: new Quality({
+        bitrate: preset.videoBitrate,
+        bitrateMode: "variable",
+      }),
+    }));
 
   if (!canAvc) {
     throw new Error(
@@ -203,6 +235,8 @@ export async function optimizeVideoForStatus(
   const supportsQualityLatency = await canEncodeVideo("avc", {
     width: targetWidth,
     height: targetHeight,
+    frameRate: outputFps,
+    ...(chosenFullCodecString ? { fullCodecString: chosenFullCodecString } : {}),
     latencyMode: "quality",
     hardwareAcceleration: hwPref,
     quality: new Quality({
@@ -298,6 +332,9 @@ export async function optimizeVideoForStatus(
 
         const videoSource = new VideoSampleSource({
           codec: "avc",
+          ...(chosenFullCodecString
+            ? { fullCodecString: chosenFullCodecString }
+            : {}),
           quality: new Quality({
             bitrate: adaptiveBitrate,
             bitrateMode: "variable",
