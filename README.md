@@ -1,36 +1,40 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# StatusPure — Optimizador HD para Estados de WhatsApp
 
-## Getting Started
+Aplicación web progresiva (PWA) para pre-comprimir videos e imágenes antes de subirlos a Estados de WhatsApp, evitando la recompresión agresiva y sin marcas de agua.
 
-First, run the development server:
+## Arquitectura y privacidad
+
+- **100 % en el navegador (Zero-Upload):** tus fotos y videos nunca se envían a ningún servidor.
+- **Video:** aceleración por hardware vía **WebCodecs API** + [Mediabunny](https://mediabunny.dev/) (`H.264` + `AAC` en MP4 con `fastStart`, división automática en partes de 30s / 60s / 90s).
+- **Imágenes:** compresión con **MozJPEG WebAssembly** (`@jsquash/jpeg` autoalojado en `public/wasm/mozjpeg_enc.wasm`) con eliminación automática de metadatos EXIF/GPS y opción de encuadre vertical `9:16`.
+- **Seguridad HTTP:** cabeceras configuradas en `next.config.ts` (`CSP`, `HSTS`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`).
+
+## Desarrollo y pruebas locales
 
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Abre `http://localhost:3000` en tu navegador.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Para probar el build de producción localmente:
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```bash
+npm run build
+npm run start
+```
 
-## Learn More
+## Despliegue gratuito en Vercel
 
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+1. Crea un repositorio en GitHub y sube este proyecto:
+   ```bash
+   git add .
+   git commit -m "feat: StatusPure WhatsApp status optimizer"
+   git branch -M main
+   git remote add origin https://github.com/TU_USUARIO/TU_REPO.git
+   git push -u origin main
+   ```
+2. Entra a [vercel.com](https://vercel.com), selecciona **Add New Project** e importa tu repositorio.
+3. Deja la configuración por defecto de Next.js y haz clic en **Deploy**.
+4. Listo: tendrás HTTPS automático (requerido para `WebCodecs` y el botón de compartir nativo en móviles).

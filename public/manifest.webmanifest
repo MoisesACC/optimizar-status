@@ -1,0 +1,18 @@
+{
+  "name": "StatusPure — Optimizador HD para Estados",
+  "short_name": "StatusPure",
+  "description": "Optimiza videos e imágenes para Estados de WhatsApp sin marca de agua y 100% en tu dispositivo.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#09090b",
+  "theme_color": "#10b981",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
