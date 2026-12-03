@@ -284,7 +284,7 @@ export async function optimizeVideoForStatus(
       const range = ranges[index];
       const segDuration = Math.max(0.5, range.end - range.start);
       const effectiveAudioBitrate = shouldIncludeAudio ? preset.audioBitrate : 0;
-      const adaptiveBitrate = computeAdaptiveVideoBitrate(
+      let currentBitrate = computeAdaptiveVideoBitrate(
         preset.videoBitrate,
         effectiveAudioBitrate,
         segDuration,
@@ -294,241 +294,272 @@ export async function optimizeVideoForStatus(
       const stagePrefix =
         totalParts > 1 ? `Parte ${partNumber}/${totalParts}: ` : "";
 
-      log(
-        `${stagePrefix}Configurando ${targetWidth}x${targetHeight} @ ${outputFps}fps, bitrate=${Math.round(adaptiveBitrate / 1000)} kbps, latency=${supportsQualityLatency ? "quality" : "default"}, hw=${hwPref}`,
-      );
+      const MAX_WHATSAPP_SAFE_BYTES = 15 * 1024 * 1024;
+      let finalBlob: Blob | null = null;
 
-      options.onProgress?.(
-        Math.round(8 + (index / totalParts) * 88),
-        `${stagePrefix}Optimizando cuadros en H.264...`,
-      );
-
-      const input = new Input({
-        source: new BlobSource(file),
-        formats: ALL_FORMATS,
-      });
-
-      const target = new BufferTarget();
-      const output = new Output({
-        format: new Mp4OutputFormat({ fastStart: "in-memory" }),
-        target,
-      });
-
-      const toneMapper = isHdr
-        ? new HdrToneMapper(targetWidth, targetHeight, true)
-        : null;
-      let loggedFrameInfo = false;
-      let loggedEncoderCfg = false;
-
-      try {
-        const videoTrack = await input.getPrimaryVideoTrack();
-        if (!videoTrack) {
-          throw new Error("No se encontró pista de video.");
+      for (let attempt = 1; attempt <= 2; attempt += 1) {
+        if (options.signal?.aborted) {
+          throw new Error("Optimización cancelada.");
         }
 
-        const audioTrack = shouldIncludeAudio
-          ? await input.getPrimaryAudioTrack()
+        log(
+          `${stagePrefix}Intento ${attempt}: ${targetWidth}x${targetHeight} @ ${outputFps}fps, bitrate=${Math.round(currentBitrate / 1000)} kbps, latency=${supportsQualityLatency ? "quality" : "default"}, hw=${hwPref}`,
+        );
+
+        options.onProgress?.(
+          Math.round(8 + (index / totalParts) * 88),
+          `${stagePrefix}${attempt > 1 ? "Ajustando peso bajo 15 MB..." : "Optimizando cuadros en H.264..."}`,
+        );
+
+        const input = new Input({
+          source: new BlobSource(file),
+          formats: ALL_FORMATS,
+        });
+
+        const target = new BufferTarget();
+        const output = new Output({
+          format: new Mp4OutputFormat({ fastStart: "in-memory" }),
+          target,
+        });
+
+        const toneMapper = isHdr
+          ? new HdrToneMapper(targetWidth, targetHeight, true)
           : null;
+        let loggedFrameInfo = false;
+        let loggedEncoderCfg = false;
 
-        const videoSource = new VideoSampleSource({
-          codec: "avc",
-          ...(chosenFullCodecString
-            ? { fullCodecString: chosenFullCodecString }
-            : {}),
-          quality: new Quality({
-            bitrate: adaptiveBitrate,
-            bitrateMode: "variable",
-          }),
-          keyFrameInterval: 2,
-          hardwareAcceleration: hwPref,
-          ...(supportsQualityLatency ? { latencyMode: "quality" as const } : {}),
-          onEncoderConfig: (cfg) => {
-            if (!loggedEncoderCfg) {
-              loggedEncoderCfg = true;
-              log(
-                `Encoder WebCodecs: ${cfg.codec}, ${cfg.width}x${cfg.height}, ${Math.round((cfg.bitrate ?? 0) / 1000)}kbps, mode=${cfg.bitrateMode ?? "?"}, latency=${cfg.latencyMode ?? "default"}, hw=${cfg.hardwareAcceleration ?? "default"}`,
-              );
-            }
-          },
-          ...(toneMapper
-            ? {
-                transform: {
-                  process: async (sample) => {
-                    if (!loggedFrameInfo) {
-                      loggedFrameInfo = true;
-                      log(
-                        `Primer cuadro HDR: format=${sample.format ?? "opaque"}, transfer=${sample.colorSpace.transfer ?? "?"}`,
-                      );
-                    }
-                    return toneMapper.processSample(sample);
-                  },
-                },
-              }
-            : needsDownscale
-              ? {
-                  transform: {
-                    width: targetWidth,
-                    height: targetHeight,
-                    fit: "contain",
-                  },
-                }
+        try {
+          const videoTrack = await input.getPrimaryVideoTrack();
+          if (!videoTrack) {
+            throw new Error("No se encontró pista de video.");
+          }
+
+          const audioTrack = shouldIncludeAudio
+            ? await input.getPrimaryAudioTrack()
+            : null;
+
+          const videoSource = new VideoSampleSource({
+            codec: "avc",
+            ...(chosenFullCodecString
+              ? { fullCodecString: chosenFullCodecString }
               : {}),
-        });
-
-        const bakeRotationInPixels = Boolean(toneMapper || needsDownscale);
-        output.addVideoTrack(videoSource, {
-          rotation: bakeRotationInPixels ? 0 : rotation,
-          flip: bakeRotationInPixels ? false : flip,
-          frameRate: outputFps,
-        });
-
-        let audioSource: AudioSampleSource | null = null;
-        if (audioTrack) {
-          audioSource = new AudioSampleSource({
-            codec: "aac",
             quality: new Quality({
-              bitrate: preset.audioBitrate,
+              bitrate: currentBitrate,
               bitrateMode: "variable",
             }),
+            keyFrameInterval: 2,
+            hardwareAcceleration: hwPref,
+            ...(supportsQualityLatency ? { latencyMode: "quality" as const } : {}),
+            onEncoderConfig: (cfg) => {
+              if (!loggedEncoderCfg) {
+                loggedEncoderCfg = true;
+                log(
+                  `Encoder WebCodecs: ${cfg.codec}, ${cfg.width}x${cfg.height}, ${Math.round((cfg.bitrate ?? 0) / 1000)}kbps, mode=${cfg.bitrateMode ?? "?"}, latency=${cfg.latencyMode ?? "default"}, hw=${cfg.hardwareAcceleration ?? "default"}`,
+                );
+              }
+            },
+            ...(toneMapper
+              ? {
+                  transform: {
+                    process: async (sample) => {
+                      if (!loggedFrameInfo) {
+                        loggedFrameInfo = true;
+                        log(
+                          `Primer cuadro HDR: format=${sample.format ?? "opaque"}, transfer=${sample.colorSpace.transfer ?? "?"}`,
+                        );
+                      }
+                      return toneMapper.processSample(sample);
+                    },
+                  },
+                }
+              : needsDownscale
+                ? {
+                    transform: {
+                      width: targetWidth,
+                      height: targetHeight,
+                      fit: "contain",
+                    },
+                  }
+                : {}),
           });
-          output.addAudioTrack(audioSource);
-        }
 
-        await output.start();
+          const bakeRotationInPixels = Boolean(toneMapper || needsDownscale);
+          output.addVideoTrack(videoSource, {
+            rotation: bakeRotationInPixels ? 0 : rotation,
+            flip: bakeRotationInPixels ? false : flip,
+            frameRate: outputFps,
+          });
 
-        const videoSink = new VideoSampleSink(videoTrack, {
-          hardwareAcceleration: hwPref,
-        });
-        const audioSink = audioTrack ? new AudioSampleSink(audioTrack) : null;
+          let audioSource: AudioSampleSource | null = null;
+          if (audioTrack) {
+            audioSource = new AudioSampleSource({
+              codec: "aac",
+              quality: new Quality({
+                bitrate: preset.audioBitrate,
+                bitrateMode: "variable",
+              }),
+            });
+            output.addAudioTrack(audioSource);
+          }
 
-        const pumpVideo = async () => {
-          let lastSlot = -1;
-          try {
-            for await (const sample of videoSink.samples(
-              range.start,
-              range.end,
-            )) {
-              try {
-                if (options.signal?.aborted) {
-                  throw new Error("Optimización cancelada.");
-                }
-                if (!loggedFrameInfo && !toneMapper) {
-                  loggedFrameInfo = true;
-                  log(
-                    `Primer cuadro SDR: format=${sample.format ?? "opaque"}, coded=${sample.codedWidth}x${sample.codedHeight}`,
-                  );
-                }
+          await output.start();
 
-                const rawRelTs = sample.timestamp - range.start;
-                if (rawRelTs + sample.duration <= 0) {
-                  continue;
-                }
+          const videoSink = new VideoSampleSink(videoTrack, {
+            hardwareAcceleration: hwPref,
+          });
+          const audioSink = audioTrack ? new AudioSampleSink(audioTrack) : null;
 
-                if (shouldCapFps) {
-                  const slot = Math.max(0, Math.floor(rawRelTs * outputFps + 1e-4));
-                  if (slot <= lastSlot) {
+          const pumpVideo = async () => {
+            let lastSlot = -1;
+            try {
+              for await (const sample of videoSink.samples(
+                range.start,
+                range.end,
+              )) {
+                try {
+                  if (options.signal?.aborted) {
+                    throw new Error("Optimización cancelada.");
+                  }
+                  if (!loggedFrameInfo && !toneMapper) {
+                    loggedFrameInfo = true;
+                    log(
+                      `Primer cuadro SDR: format=${sample.format ?? "opaque"}, coded=${sample.codedWidth}x${sample.codedHeight}`,
+                    );
+                  }
+
+                  const rawRelTs = sample.timestamp - range.start;
+                  if (rawRelTs + sample.duration <= 0) {
                     continue;
                   }
-                  lastSlot = slot;
-                  sample.setTimestamp(slot / outputFps);
-                  sample.setDuration(1 / outputFps);
-                } else {
-                  sample.setTimestamp(Math.max(0, rawRelTs));
-                }
 
-                await videoSource.add(sample);
-
-                const partProgress = Math.min(
-                  1,
-                  Math.max(0, (sample.timestamp + sample.duration) / segDuration),
-                );
-                const overall = 8 + ((index + partProgress) / totalParts) * 90;
-                options.onProgress?.(
-                  Math.min(98, Math.round(overall)),
-                  `${stagePrefix}Comprimiendo (${Math.round(partProgress * 100)}%)`,
-                );
-              } finally {
-                sample.close();
-              }
-            }
-          } finally {
-            videoSource.close();
-          }
-        };
-
-        const pumpAudio = async () => {
-          if (!audioSink || !audioSource) return;
-          try {
-            for await (const aSample of audioSink.samples(
-              range.start,
-              range.end,
-            )) {
-              try {
-                if (options.signal?.aborted) {
-                  throw new Error("Optimización cancelada.");
-                }
-                const sampleEnd = aSample.timestamp + aSample.duration;
-                if (sampleEnd <= range.start) {
-                  continue;
-                }
-                if (aSample.timestamp < range.start) {
-                  const skipSec = range.start - aSample.timestamp;
-                  const startFrame = Math.min(
-                    aSample.numberOfFrames - 1,
-                    Math.max(0, Math.round(skipSec * aSample.sampleRate)),
-                  );
-                  const trimmed = aSample.trim(startFrame);
-                  try {
-                    trimmed.setTimestamp(0);
-                    await audioSource.add(trimmed);
-                  } finally {
-                    trimmed.close();
+                  if (shouldCapFps) {
+                    const slot = Math.max(
+                      0,
+                      Math.floor(rawRelTs * outputFps + 1e-4),
+                    );
+                    if (slot <= lastSlot) {
+                      continue;
+                    }
+                    lastSlot = slot;
+                    sample.setTimestamp(slot / outputFps);
+                    sample.setDuration(1 / outputFps);
+                  } else {
+                    sample.setTimestamp(Math.max(0, rawRelTs));
                   }
-                } else {
-                  aSample.setTimestamp(aSample.timestamp - range.start);
-                  await audioSource.add(aSample);
+
+                  await videoSource.add(sample);
+
+                  const partProgress = Math.min(
+                    1,
+                    Math.max(0, (sample.timestamp + sample.duration) / segDuration),
+                  );
+                  const overall = 8 + ((index + partProgress) / totalParts) * 90;
+                  options.onProgress?.(
+                    Math.min(98, Math.round(overall)),
+                    `${stagePrefix}Comprimiendo (${Math.round(partProgress * 100)}%)`,
+                  );
+                } finally {
+                  sample.close();
                 }
-              } finally {
-                aSample.close();
               }
+            } finally {
+              videoSource.close();
             }
-          } finally {
-            audioSource.close();
+          };
+
+          const pumpAudio = async () => {
+            if (!audioSink || !audioSource) return;
+            try {
+              for await (const aSample of audioSink.samples(
+                range.start,
+                range.end,
+              )) {
+                try {
+                  if (options.signal?.aborted) {
+                    throw new Error("Optimización cancelada.");
+                  }
+                  const sampleEnd = aSample.timestamp + aSample.duration;
+                  if (sampleEnd <= range.start) {
+                    continue;
+                  }
+                  if (aSample.timestamp < range.start) {
+                    const skipSec = range.start - aSample.timestamp;
+                    const startFrame = Math.min(
+                      aSample.numberOfFrames - 1,
+                      Math.max(0, Math.round(skipSec * aSample.sampleRate)),
+                    );
+                    const trimmed = aSample.trim(startFrame);
+                    try {
+                      trimmed.setTimestamp(0);
+                      await audioSource.add(trimmed);
+                    } finally {
+                      trimmed.close();
+                    }
+                  } else {
+                    aSample.setTimestamp(aSample.timestamp - range.start);
+                    await audioSource.add(aSample);
+                  }
+                } finally {
+                  aSample.close();
+                }
+              }
+            } finally {
+              audioSource.close();
+            }
+          };
+
+          await Promise.all([pumpVideo(), pumpAudio()]);
+          await output.finalize();
+
+          if (!target.buffer) {
+            throw new Error("El archivo MP4 resultante está vacío.");
           }
-        };
 
-        await Promise.all([pumpVideo(), pumpAudio()]);
-        await output.finalize();
+          const candidateBlob = new Blob([target.buffer], { type: "video/mp4" });
+          finalBlob = candidateBlob;
 
-        if (!target.buffer) {
-          throw new Error("El archivo MP4 resultante está vacío.");
+          if (
+            candidateBlob.size > MAX_WHATSAPP_SAFE_BYTES &&
+            attempt === 1
+          ) {
+            const ratio = (12.8 * 1024 * 1024) / candidateBlob.size;
+            currentBitrate = Math.max(700_000, Math.floor(currentBitrate * ratio));
+            log(
+              `${stagePrefix}Excedió 15 MB (${(candidateBlob.size / (1024 * 1024)).toFixed(2)} MB); reajustando a ${Math.round(currentBitrate / 1000)} kbps...`,
+            );
+            continue;
+          }
+          break;
+        } catch (err) {
+          await output.cancel().catch(() => {});
+          throw err;
+        } finally {
+          toneMapper?.dispose();
+          input.dispose();
         }
-
-        const blob = new Blob([target.buffer], { type: "video/mp4" });
-        const suffix = totalParts > 1 ? `-parte-${partNumber}de${totalParts}` : "";
-        log(
-          `${stagePrefix}Completada (${(blob.size / (1024 * 1024)).toFixed(2)} MB)`,
-        );
-        segments.push({
-          partIndex: partNumber,
-          totalParts,
-          startSec: range.start,
-          endSec: range.end,
-          durationSec: segDuration,
-          blob,
-          url: URL.createObjectURL(blob),
-          filename: `${safeBase}-estado-hd${suffix}.mp4`,
-          bytes: blob.size,
-          width: targetWidth,
-          height: targetHeight,
-        });
-      } catch (err) {
-        await output.cancel().catch(() => {});
-        throw err;
-      } finally {
-        toneMapper?.dispose();
-        input.dispose();
       }
+
+      if (!finalBlob) {
+        throw new Error("No se pudo generar el archivo MP4.");
+      }
+
+      const suffix = totalParts > 1 ? `-parte-${partNumber}de${totalParts}` : "";
+      log(
+        `${stagePrefix}Completada (${(finalBlob.size / (1024 * 1024)).toFixed(2)} MB)`,
+      );
+      segments.push({
+        partIndex: partNumber,
+        totalParts,
+        startSec: range.start,
+        endSec: range.end,
+        durationSec: segDuration,
+        blob: finalBlob,
+        url: URL.createObjectURL(finalBlob),
+        filename: `${safeBase}-estado-hd${suffix}.mp4`,
+        bytes: finalBlob.size,
+        width: targetWidth,
+        height: targetHeight,
+      });
     }
   } catch (error) {
     for (const seg of segments) {

@@ -27,9 +27,9 @@ export interface ImagePreset {
   quality: number;
 }
 
-// Target <= 14.5 MB per segment so WhatsApp Status (~16 MB cap) never crushes the video
-const TARGET_SEGMENT_MAX_BYTES = 14.5 * 1024 * 1024;
-const CONTAINER_OVERHEAD_FACTOR = 0.96;
+// Target <= 12.5 MB per segment (leaving headroom for iOS VideoToolbox VBR overshoot so output stays < 15 MB)
+const TARGET_SEGMENT_MAX_BYTES = 12.5 * 1024 * 1024;
+const CONTAINER_OVERHEAD_FACTOR = 0.92;
 
 export const VIDEO_PRESETS: Record<VideoPresetId, VideoPreset> = {
   "hd-1080": {
@@ -37,10 +37,10 @@ export const VIDEO_PRESETS: Record<VideoPresetId, VideoPreset> = {
     name: "Full HD 1080p",
     badge: "Recomendado",
     description:
-      "Máxima nitidez estilo PureStatus (1080×1920 hasta 4.0 Mbps) con bitrate adaptativo bajo 16 MB.",
+      "Máxima nitidez estilo PureStatus (1080×1920 hasta 3.2 Mbps) garantizado bajo 15 MB.",
     maxShortSide: 1080,
     maxLongSide: 1920,
-    videoBitrate: 4_000_000,
+    videoBitrate: 3_200_000,
     audioBitrate: 128_000,
     maxFps: 30,
   },
