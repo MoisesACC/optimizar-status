@@ -294,7 +294,7 @@ export async function optimizeVideoForStatus(
       const stagePrefix =
         totalParts > 1 ? `Parte ${partNumber}/${totalParts}: ` : "";
 
-      const MAX_WHATSAPP_SAFE_BYTES = 15 * 1024 * 1024;
+      const MAX_WHATSAPP_SAFE_BYTES = 10.5 * 1024 * 1024;
       let finalBlob: Blob | null = null;
 
       for (let attempt = 1; attempt <= 2; attempt += 1) {
@@ -308,7 +308,7 @@ export async function optimizeVideoForStatus(
 
         options.onProgress?.(
           Math.round(8 + (index / totalParts) * 88),
-          `${stagePrefix}${attempt > 1 ? "Ajustando peso bajo 15 MB..." : "Optimizando cuadros en H.264..."}`,
+          `${stagePrefix}${attempt > 1 ? "Ajustando peso bajo 10.5 MB..." : "Optimizando cuadros en H.264..."}`,
         );
 
         const input = new Input({
@@ -522,10 +522,10 @@ export async function optimizeVideoForStatus(
             candidateBlob.size > MAX_WHATSAPP_SAFE_BYTES &&
             attempt === 1
           ) {
-            const ratio = (12.8 * 1024 * 1024) / candidateBlob.size;
+            const ratio = (8.8 * 1024 * 1024) / candidateBlob.size;
             currentBitrate = Math.max(700_000, Math.floor(currentBitrate * ratio));
             log(
-              `${stagePrefix}Excedió 15 MB (${(candidateBlob.size / (1024 * 1024)).toFixed(2)} MB); reajustando a ${Math.round(currentBitrate / 1000)} kbps...`,
+              `${stagePrefix}Excedió 10.5 MB (${(candidateBlob.size / (1024 * 1024)).toFixed(2)} MB); reajustando a ${Math.round(currentBitrate / 1000)} kbps...`,
             );
             continue;
           }

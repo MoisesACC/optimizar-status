@@ -27,32 +27,32 @@ export interface ImagePreset {
   quality: number;
 }
 
-// Target <= 12.5 MB per segment (leaving headroom for iOS VideoToolbox VBR overshoot so output stays < 15 MB)
-const TARGET_SEGMENT_MAX_BYTES = 12.5 * 1024 * 1024;
+// Target <= 8.5 MB per 30s segment (WhatsApp Status sweet spot so it avoids server re-encoding)
+const TARGET_SEGMENT_MAX_BYTES = 8.5 * 1024 * 1024;
 const CONTAINER_OVERHEAD_FACTOR = 0.92;
 
 export const VIDEO_PRESETS: Record<VideoPresetId, VideoPreset> = {
-  "hd-1080": {
-    id: "hd-1080",
-    name: "Full HD 1080p",
-    badge: "Recomendado",
-    description:
-      "Máxima nitidez estilo PureStatus (1080×1920 hasta 3.2 Mbps) garantizado bajo 15 MB.",
-    maxShortSide: 1080,
-    maxLongSide: 1920,
-    videoBitrate: 3_200_000,
-    audioBitrate: 128_000,
-    maxFps: 30,
-  },
   "sharp-720": {
     id: "sharp-720",
-    name: "HD Nítido 720p",
-    badge: "Equilibrado",
+    name: "HD Nítido 720p (Estilo PureStatus)",
+    badge: "Recomendado",
     description:
-      "Excelente nitidez y archivos más livianos (720×1280 hasta 2.2 Mbps) para subidas rápidas.",
+      "Punto exacto para WhatsApp Status (720×1280 @ 2.2 Mbps, ~7–8.5 MB en 30s): evita la recompresión de WhatsApp.",
     maxShortSide: 720,
     maxLongSide: 1280,
     videoBitrate: 2_200_000,
+    audioBitrate: 128_000,
+    maxFps: 30,
+  },
+  "hd-1080": {
+    id: "hd-1080",
+    name: "Full HD 1080p",
+    badge: "Alta resolución",
+    description:
+      "Resolución 1080×1920 hasta 2.8 Mbps (máx. ~10 MB) para clips cortos con poco movimiento.",
+    maxShortSide: 1080,
+    maxLongSide: 1920,
+    videoBitrate: 2_800_000,
     audioBitrate: 128_000,
     maxFps: 30,
   },

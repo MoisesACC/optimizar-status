@@ -96,7 +96,7 @@ export function StatusOptimizer() {
   const [mediaKind, setMediaKind] = useState<MediaKind | null>(null);
   const [sourcePreviewUrl, setSourcePreviewUrl] = useState<string | null>(null);
 
-  const [videoPreset, setVideoPreset] = useState<VideoPresetId>("hd-1080");
+  const [videoPreset, setVideoPreset] = useState<VideoPresetId>("sharp-720");
   const [imagePreset, setImagePreset] = useState<ImagePresetId>("sharp");
   const [splitDuration, setSplitDuration] = useState<SplitDurationOption>(30);
   const [encoderPref, setEncoderPref] =

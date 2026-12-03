@@ -158,6 +158,40 @@ function drawBlurred916Canvas(
   return { canvas, width: targetWidth, height: targetHeight };
 }
 
+function applySubtleSharpen(imageData: ImageData, amount = 0.18): ImageData {
+  const { width, height, data } = imageData;
+  if (width < 3 || height < 3 || amount <= 0) return imageData;
+
+  const src = new Uint8ClampedArray(data);
+  const rowStride = width * 4;
+
+  for (let y = 1; y < height - 1; y += 1) {
+    const rowOffset = y * rowStride;
+    for (let x = 1; x < width - 1; x += 1) {
+      const idx = rowOffset + x * 4;
+      for (let c = 0; c < 3; c += 1) {
+        const center = src[idx + c];
+        const neighbors =
+          (src[idx - 4 + c] +
+            src[idx + 4 + c] +
+            src[idx - rowStride + c] +
+            src[idx + rowStride + c]) *
+          0.25;
+        const sharpened = center + (center - neighbors) * amount;
+        data[idx + c] =
+          sharpened < 0 ? 0 : sharpened > 255 ? 255 : sharpened;
+      }
+    }
+  }
+  return imageData;
+}
+
+const TARGET_MAX_IMAGE_BYTES: Record<ImagePresetId, number> = {
+  sharp: 420 * 1024,
+  balanced: 300 * 1024,
+  compact: 220 * 1024,
+};
+
 export async function optimizeImageForStatus(
   file: File,
   options: OptimizeImageOptions,
@@ -200,16 +234,41 @@ export async function optimizeImageForStatus(
     try {
       options.onProgress?.(65, "Comprimiendo con MozJPEG (calidad alta)...");
       await ensureMozJpegReady();
-      const imageData = ctx.getImageData(0, 0, width, height);
-      const buffer = await encodeJpeg(imageData, {
-        quality: preset.quality,
-        progressive: true,
+      const rawImageData = ctx.getImageData(0, 0, width, height);
+      const needsSharpen =
+        width < decoded.width || height < decoded.height;
+      const imageData = needsSharpen
+        ? applySubtleSharpen(rawImageData, 0.18)
+        : rawImageData;
+
+      const maxBytes = TARGET_MAX_IMAGE_BYTES[options.presetId];
+      let quality = preset.quality;
+      let buffer = await encodeJpeg(imageData, {
+        quality,
+        progressive: false,
         optimize_coding: true,
         trellis_multipass: true,
         trellis_opt_zero: true,
       });
+
+      for (let pass = 0; pass < 2 && buffer.byteLength > maxBytes; pass += 1) {
+        quality = Math.max(66, quality - 7);
+        log(
+          `Imagen > ${Math.round(maxBytes / 1024)} KB (${(buffer.byteLength / 1024).toFixed(1)} KB); ajustando MozJPEG a q=${quality}`,
+        );
+        buffer = await encodeJpeg(imageData, {
+          quality,
+          progressive: false,
+          optimize_coding: true,
+          trellis_multipass: true,
+          trellis_opt_zero: true,
+        });
+      }
+
       blob = new Blob([buffer], { type: "image/jpeg" });
-      log(`MozJPEG WASM OK: ${width}x${height} -> ${(blob.size / 1024).toFixed(1)} KB`);
+      log(
+        `MozJPEG WASM OK (q=${quality}): ${width}x${height} -> ${(blob.size / 1024).toFixed(1)} KB`,
+      );
     } catch (wasmError) {
       log(`MozJPEG WASM fallback activado: ${wasmError instanceof Error ? wasmError.message : "error desconocido"}`);
       options.onProgress?.(75, "Usando codificador JPEG nativo...");
